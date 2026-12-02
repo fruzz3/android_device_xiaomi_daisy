@@ -32,6 +32,12 @@
 
 // System dependencies
 #include <linux/msm_ion.h>
+#if TARGET_ION_ABI_VERSION >= 2
+#include <linux/ion.h>
+#ifndef ION_IOMMU_HEAP_ID
+#define ION_IOMMU_HEAP_ID ION_SYSTEM_HEAP_ID
+#endif
+#endif
 #include <utils/Mutex.h>
 
 // Camera dependencies
@@ -84,7 +90,11 @@ protected:
     struct QCamera3MemInfo {
         int fd;
         int main_ion_fd;
+#if TARGET_ION_ABI_VERSION >= 2
+        int handle;
+#else
         ion_user_handle_t handle;
+#endif
         size_t size;
     };
 

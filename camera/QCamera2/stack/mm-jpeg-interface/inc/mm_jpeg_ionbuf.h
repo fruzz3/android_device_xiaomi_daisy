@@ -32,12 +32,20 @@
 
 // System dependencies
 #include <linux/msm_ion.h>
+#if TARGET_ION_ABI_VERSION >= 2
+#include <linux/ion.h>
+#ifndef ION_IOMMU_HEAP_ID
+#define ION_IOMMU_HEAP_ID ION_SYSTEM_HEAP_ID
+#endif
+#endif
 
 // JPEG dependencies
 #include "mm_jpeg_dbg.h"
 
 typedef struct  {
+#if !(TARGET_ION_ABI_VERSION >= 2)
   struct ion_fd_data ion_info_fd;
+#endif
   struct ion_allocation_data alloc;
   int p_pmem_fd;
   size_t size;

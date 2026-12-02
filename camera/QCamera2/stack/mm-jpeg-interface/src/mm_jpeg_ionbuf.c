@@ -32,6 +32,8 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
+#include <stdint.h>
 #include <linux/msm_ion.h>
 #define MMAN_H <SYSTEM_HEADER_PREFIX/mman.h>
 #include MMAN_H
@@ -56,10 +58,14 @@ void *buffer_allocate(buffer_t *p_buffer, int cached)
   void *l_buffer = NULL;
 
   int lrc = 0;
+#if !(TARGET_ION_ABI_VERSION >= 2)
   struct ion_handle_data lhandle_data;
+#endif
 
    p_buffer->alloc.len = p_buffer->size;
+#if !(TARGET_ION_ABI_VERSION >= 2)
    p_buffer->alloc.align = 4096;
+#endif
    p_buffer->alloc.flags = (cached) ? ION_FLAG_CACHED : 0;
    p_buffer->alloc.heap_id_mask = 0x1 << ION_IOMMU_HEAP_ID;
 
@@ -73,11 +79,16 @@ void *buffer_allocate(buffer_t *p_buffer, int cached)
   p_buffer->alloc.len = (p_buffer->alloc.len + 4095U) & (~4095U);
   lrc = ioctl(p_buffer->ion_fd, ION_IOC_ALLOC, &p_buffer->alloc);
   if (lrc < 0) {
-    LOGE("ION allocation failed len %zu",
-      p_buffer->alloc.len);
+    LOGE("ION allocation failed len %llu",
+      (unsigned long long)p_buffer->alloc.len);
+    close(p_buffer->ion_fd);
+    p_buffer->ion_fd = -1;
     goto ION_ALLOC_FAILED;
   }
 
+#if TARGET_ION_ABI_VERSION >= 2
+  p_buffer->p_pmem_fd = (int)p_buffer->alloc.fd;
+#else
   p_buffer->ion_info_fd.handle = p_buffer->alloc.handle;
   lrc = ioctl(p_buffer->ion_fd, ION_IOC_SHARE,
     &p_buffer->ion_info_fd);
@@ -87,6 +98,7 @@ void *buffer_allocate(buffer_t *p_buffer, int cached)
   }
 
   p_buffer->p_pmem_fd = p_buffer->ion_info_fd.fd;
+#endif
 
   l_buffer = mmap(NULL, p_buffer->alloc.len, PROT_READ  | PROT_WRITE,
     MAP_SHARED,p_buffer->p_pmem_fd, 0);
@@ -100,8 +112,15 @@ void *buffer_allocate(buffer_t *p_buffer, int cached)
   return l_buffer;
 
 ION_MAP_FAILED:
+#if TARGET_ION_ABI_VERSION >= 2
+  close(p_buffer->p_pmem_fd);
+  p_buffer->p_pmem_fd = -1;
+  close(p_buffer->ion_fd);
+  p_buffer->ion_fd = -1;
+#else
   lhandle_data.handle = p_buffer->ion_info_fd.handle;
   ioctl(p_buffer->ion_fd, ION_IOC_FREE, &lhandle_data);
+#endif
   return NULL;
 ION_ALLOC_FAILED:
   return NULL;
@@ -125,13 +144,19 @@ int buffer_deallocate(buffer_t *p_buffer)
   int lrc = 0;
   size_t lsize = (p_buffer->size + 4095U) & (~4095U);
 
+#if !(TARGET_ION_ABI_VERSION >= 2)
   struct ion_handle_data lhandle_data;
+#endif
   lrc = munmap(p_buffer->addr, lsize);
 
+#if TARGET_ION_ABI_VERSION >= 2
+  close(p_buffer->p_pmem_fd);
+#else
   close(p_buffer->ion_info_fd.fd);
 
   lhandle_data.handle = p_buffer->ion_info_fd.handle;
   ioctl(p_buffer->ion_fd, ION_IOC_FREE, &lhandle_data);
+#endif
 
   close(p_buffer->ion_fd);
   return lrc;
@@ -153,9 +178,16 @@ int buffer_invalidate(buffer_t *p_buffer)
 {
   int lrc = 0;
   struct ion_flush_data cache_inv_data;
-  struct ion_custom_data custom_data;
 
   memset(&cache_inv_data, 0, sizeof(cache_inv_data));
+#if TARGET_ION_ABI_VERSION >= 2
+  cache_inv_data.vaddr = (__u64)(uintptr_t)p_buffer->addr;
+  cache_inv_data.fd = p_buffer->p_pmem_fd;
+  cache_inv_data.handle = p_buffer->p_pmem_fd;
+  cache_inv_data.length = (unsigned int)p_buffer->size;
+  lrc = ioctl(p_buffer->ion_fd, ION_IOC_INV_CACHES, &cache_inv_data);
+#else
+  struct ion_custom_data custom_data;
   memset(&custom_data, 0, sizeof(custom_data));
   cache_inv_data.vaddr = p_buffer->addr;
   cache_inv_data.fd = p_buffer->ion_info_fd.fd;
@@ -165,6 +197,7 @@ int buffer_invalidate(buffer_t *p_buffer)
   custom_data.arg = (unsigned long)&cache_inv_data;
 
   lrc = ioctl(p_buffer->ion_fd, ION_IOC_CUSTOM, &custom_data);
+#endif
   if (lrc < 0)
     LOGW("Cache Invalidate failed: %s\n", strerror(errno));
 
@@ -187,9 +220,16 @@ int buffer_clean(buffer_t *p_buffer)
 {
   int lrc = 0;
   struct ion_flush_data cache_clean_data;
-  struct ion_custom_data custom_data;
 
   memset(&cache_clean_data, 0, sizeof(cache_clean_data));
+#if TARGET_ION_ABI_VERSION >= 2
+  cache_clean_data.vaddr = (__u64)(uintptr_t)p_buffer->addr;
+  cache_clean_data.fd = p_buffer->p_pmem_fd;
+  cache_clean_data.handle = p_buffer->p_pmem_fd;
+  cache_clean_data.length = (unsigned int)p_buffer->size;
+  lrc = ioctl(p_buffer->ion_fd, ION_IOC_CLEAN_CACHES, &cache_clean_data);
+#else
+  struct ion_custom_data custom_data;
   memset(&custom_data, 0, sizeof(custom_data));
   cache_clean_data.vaddr = p_buffer->addr;
   cache_clean_data.fd = p_buffer->ion_info_fd.fd;
@@ -199,6 +239,7 @@ int buffer_clean(buffer_t *p_buffer)
   custom_data.arg = (unsigned long)&cache_clean_data;
 
   lrc = ioctl(p_buffer->ion_fd, ION_IOC_CUSTOM, &custom_data);
+#endif
   if (lrc < 0)
     LOGW("Cache clean failed: %s\n", strerror(errno));
 

@@ -2768,7 +2768,9 @@ int32_t mm_jpeg_start_job(mm_jpeg_obj *my_obj,
   if (my_obj->reuse_reproc_buffer) {
     p_session->work_buffer.addr           = p_jobparams->work_buf.buf_vaddr;
     p_session->work_buffer.size           = p_jobparams->work_buf.buf_size;
+#if !(TARGET_ION_ABI_VERSION >= 2)
     p_session->work_buffer.ion_info_fd.fd = p_jobparams->work_buf.fd;
+#endif
     p_session->work_buffer.p_pmem_fd      = p_jobparams->work_buf.fd;
 
     work_bufs_need = my_obj->num_sessions + 1;
