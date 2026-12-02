@@ -11,7 +11,7 @@ USES_DEVICE_XIAOMI_DAISY := true
 include device/xiaomi/msm8953-common/BoardConfigCommon.mk
 
 # Kernel
-TARGET_KERNEL_CONFIG += xiaomi/daisy.config xiaomi/sakura.config
+TARGET_KERNEL_CONFIG += vendor/daisy.config
 
 ifeq ($(AB_OTA_UPDATER), true)
 # Filesystem
@@ -42,7 +42,7 @@ BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := ext4
 TARGET_COPY_OUT_VENDOR := vendor
 
 # Power
-TARGET_TAP_TO_WAKE_NODE := "/proc/touchpanel/wakeup_gesture"
+TARGET_TAP_TO_WAKE_NODE := "/sys/android_touch/doubletap2wake"
 
 # Properties
 TARGET_VENDOR_PROP += $(DEVICE_PATH)/vendor.prop
